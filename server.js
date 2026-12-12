@@ -349,6 +349,65 @@ function processContent(html) {
   return html;
 }
 
+// ---------- linki do strony głównej -> konkretne strony ----------
+
+// Przycisk "Zamów teraz" (i ramka BabyLove) prowadziły zawsze na stronę główną.
+// Gdy wpis wyraźnie opisuje jeden produkt, przyciski kierujemy na jego kartę.
+const HOME_HREF = /^https?:\/\/(?:www\.)?magnificentcoffee\.pl\/?$/i;
+const TEXT_TARGETS = [
+  [/^abonament(?:u)?\s+kawow/i, 'https://magnificentcoffee.pl/abonament-kawowy'],
+  [/^program(?:u)?\s+lojalno/i, 'https://magnificentcoffee.pl/program-lojalnosciowy'],
+];
+
+async function isProductPage(url) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LinkChecker/1.0)' } });
+    if (!res.ok) return false;
+    const html = await res.text();
+    return /property="og:type"\s+content="product"|content="product"\s+property="og:type"/i.test(html);
+  } catch (e) {
+    console.log(`[CTA] Nie sprawdzono strony ${url}: ${e.message}`);
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+// Produkt, o którym jest wpis: adres naszego sklepu linkowany najczęściej (min. 2 razy, bez remisu)
+async function pickProductTarget(html) {
+  const counts = new Map();
+  const re = /<a\b[^>]*href="(https?:\/\/(?:www\.)?magnificentcoffee\.pl\/[^"#?]+)[^"]*"/gi;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const url = m[1].replace(/\/$/, '');
+    counts.set(url, (counts.get(url) || 0) + 1);
+  }
+  const sorted = [...counts].sort((a, b) => b[1] - a[1]);
+  if (!sorted.length || sorted[0][1] < 2 || (sorted[1] && sorted[1][1] === sorted[0][1])) return null;
+  const url = sorted[0][0];
+  if (/zestaw/i.test(url)) return null;          // zestawów nie promujemy (mały stan)
+  return (await isProductPage(url)) ? url : null;
+}
+
+async function retargetHomeLinks(html) {
+  const product = await pickProductTarget(html);
+  let buttons = 0, texts = 0;
+  const result = html.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (whole, attrs, inner) => {
+    const hm = attrs.match(/href="([^"]*)"/i);
+    if (!hm || !HOME_HREF.test(hm[1]) || /<img/i.test(inner)) return whole;
+    const text = inner.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    for (const [re, url] of TEXT_TARGETS) {
+      if (re.test(text)) { texts++; return whole.replace(hm[0], `href="${url}"`); }
+    }
+    if (product && /style=/i.test(attrs)) { buttons++; return whole.replace(hm[0], `href="${product}"`); }
+    return whole;
+  });
+  console.log(`[CTA] Produkt wpisu: ${product || 'brak - przyciski zostają na głównej'}; przyciski: ${buttons}, linki tekstowe: ${texts}`);
+  return result;
+}
+
 // ---------- przetwarzanie w tle ----------
 
 async function processArticle(article) {
@@ -364,6 +423,7 @@ async function processArticle(article) {
     let content = processContent(article.content_html || '');
     content = await validateLinks(content);
     content = await correctWithOpenAI(content);
+    content = await retargetHomeLinks(content);
 
     const payload = {
       active: '0',
