@@ -302,6 +302,10 @@ function processContent(html) {
   // TL;DR → W skrócie
   html = html.replace(/\bTL[;:]\s*DR\b/gi, 'W skrócie');
 
+  // BabyLove linkuje produkty jako /product/ID - w Shoperze to 404.
+  // Adres /pl/p/<cokolwiek>/ID Shoper przekierowuje (301) na właściwą kartę produktu.
+  html = html.replace(/(https?:\/\/(?:www\.)?magnificentcoffee\.pl)\/product\/(\d+)\/?(?=["'#?])/gi, '$1/pl/p/p/$2');
+
   // Owij grafikę MagnificentCoffee linkiem do strony głównej
   html = html.replace(
     /(<img\s[^>]*alt="https:\/\/magnificentcoffee\.pl"[^>]*>)/gi,
