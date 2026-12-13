@@ -353,6 +353,29 @@ function processContent(html) {
   return html;
 }
 
+// ---------- podwójny spis treści ----------
+
+// BabyLove czasem wstawia drugi "Spis treści" (bez linków, niepełny) zaraz pod właściwym
+// (np. wpisy 435 i 442, grudzień 2026). Zostawiamy pierwszy spis z linkami, resztę usuwamy.
+// Spisów z zagnieżdżonymi listami nie ruszamy - wtedy tylko log.
+function removeDuplicateToc(html) {
+  const re = /\s*<h2\b[^>]*>\s*Spis treści\s*<\/h2>\s*<ul\b[^>]*>(?:(?!<\/ul>)[\s\S])*<\/ul>/gi;
+  const blocks = html.match(re) || [];
+  if (blocks.length < 2) return html;
+  if (blocks.some(b => (b.match(/<ul\b/gi) || []).length > 1)) {
+    console.log('[SPIS] Kilka spisów treści, ale z zagnieżdżoną listą - nie ruszam');
+    return html;
+  }
+  const keep = blocks.find(b => /href=/i.test(b)) || blocks[0];
+  let kept = false;
+  const result = html.replace(re, block => {
+    if (!kept && block === keep) { kept = true; return block; }
+    return '';
+  });
+  console.log(`[SPIS] Usunięto zdublowany spis treści: ${blocks.length - 1}`);
+  return result;
+}
+
 // ---------- linki do strony głównej -> konkretne strony ----------
 
 // Przycisk "Zamów teraz" (i ramka BabyLove) prowadziły zawsze na stronę główną.
@@ -428,6 +451,7 @@ async function processArticle(article) {
     content = await validateLinks(content);
     content = await correctWithOpenAI(content);
     content = await retargetHomeLinks(content);
+    content = removeDuplicateToc(content);
 
     const payload = {
       active: '0',
