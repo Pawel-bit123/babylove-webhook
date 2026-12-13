@@ -299,6 +299,14 @@ function processContent(html) {
   html = html.replace(/<article[^>]*>/gi, '');
   html = html.replace(/<\/article>/gi, '');
 
+  // Szablon Shopera sam wyświetla tytuł wpisu jako H1. H1 z BabyLove w treści dublował tytuł
+  // (dwa H1 na stronie, na telefonie tytuł widać dwa razy) - usuwamy go (grudzień 2026).
+  const h1Count = (html.match(/<h1\b/gi) || []).length;
+  if (h1Count) {
+    html = html.replace(/<h1\b[^>]*>[\s\S]*?<\/h1>\s*/gi, '');
+    console.log(`[H1] Usunięto nagłówek H1 z treści: ${h1Count}`);
+  }
+
   // TL;DR → W skrócie
   html = html.replace(/\bTL[;:]\s*DR\b/gi, 'W skrócie');
 
