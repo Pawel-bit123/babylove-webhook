@@ -384,6 +384,48 @@ function removeDuplicateToc(html) {
   return result;
 }
 
+// ---------- grafika produktu bez stanu ----------
+
+// BabyLove poleca czasem produkt, którego nie ma na stanie, i rysuje do niego wymyślone opakowania
+// (wpis 452 - zestaw bez stanu, grudzień 2026). Dobre grafiki zostają; usuwamy tylko te,
+// które prowadzą do produktu bez stanu albo do zestawu (zestawów nie promujemy).
+const PRODUCT_IMAGE_BLOCK = /<p>\s*<a\b[^>]*href="(https?:\/\/(?:www\.)?magnificentcoffee\.pl\/[^"]*)"[^>]*>\s*<img\b[^>]*src="[^"]*\/blog-images\/[^"]*"[^>]*>\s*<\/a>\s*<\/p>/gi;
+
+// null = nie karta produktu albo nie udało się sprawdzić (wtedy nic nie ruszamy)
+async function productAvailability(url) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, { signal: controller.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; LinkChecker/1.0)' } });
+    if (!res.ok) return null;
+    const html = await res.text();
+    if (!/property="og:type"\s+content="product"|content="product"\s+property="og:type"/i.test(html)) return null;
+    // tylko pole "availability" z danych strukturalnych - słowo InStock bywa też w innych miejscach strony
+    return { inStock: /"availability"\s*:\s*"https?:\/\/schema\.org\/InStock"/i.test(html) };
+  } catch (e) {
+    console.log(`[KARTA] Nie sprawdzono strony ${url}: ${e.message}`);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function removeUnavailableProductImages(html) {
+  const blocks = [...html.matchAll(PRODUCT_IMAGE_BLOCK)];
+  for (const [block, url] of blocks) {
+    const card = await productAvailability(url);
+    if (!card) continue;                                        // kategoria / błąd - zostawiamy
+    const isSet = /zestaw/i.test(url);
+    if (card.inStock && !isSet) continue;                       // dobra grafika - zostawiamy
+    html = html.replace(block, '');
+    const esc = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    html = html.replace(new RegExp(`<a\\b[^>]*href="${esc}"[^>]*>([\\s\\S]*?)<\\/a>`, 'gi'), '$1');
+    console.log(`[KARTA] Usunięto grafikę i link (${isSet ? 'zestaw' : 'brak stanu'}): ${url} - do przejrzenia przed aktywacją`);
+  }
+  if (blocks.length) console.log(`[KARTA] Sprawdzone grafiki produktu: ${blocks.length}`);
+  return html;
+}
+
 // ---------- linki do strony głównej -> konkretne strony ----------
 
 // Przycisk "Zamów teraz" (i ramka BabyLove) prowadziły zawsze na stronę główną.
@@ -458,6 +500,7 @@ async function processArticle(article) {
     let content = processContent(article.content_html || '');
     content = await validateLinks(content);
     content = await correctWithOpenAI(content);
+    content = await removeUnavailableProductImages(content);
     content = await retargetHomeLinks(content);
     content = removeDuplicateToc(content);
 
