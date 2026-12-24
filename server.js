@@ -159,7 +159,8 @@ async function correctWithOpenAI(html) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        model: 'gpt-4o-mini',
+        model: 'gpt-6-luna',            // gpt-4o-mini OpenAI wyłącza 14.01.2027
+        reasoning_effort: 'none',       // bez tego temperature jest odrzucane
         temperature: 0,
         messages: [
           {
@@ -179,7 +180,8 @@ Zasady:
     });
 
     if (!response.ok) {
-      console.warn('[OPENAI] Error:', response.status, '- pomijam');
+      const reason = (await response.text()).slice(0, 300);
+      console.warn('[OPENAI] Error:', response.status, reason, '- pomijam');
       return html;
     }
 
